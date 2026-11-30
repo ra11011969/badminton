@@ -115,7 +115,7 @@ const kr=n=>(Number(n)||0).toLocaleString('da-DK',{minimumFractionDigits:2,maxim
 const num=(n,d=1)=>(Number(n)||0).toLocaleString('da-DK',{maximumFractionDigits:d});
 const PTS={'2-0':[3,0],'2-1':[2,1],'1-2':[1,2],'0-2':[0,3],'1-0':[2,0],'0-1':[0,2]};
 const WRITES=['tog','addg','delg','start','gen','res','end','cancel','delev','pay','delpay','addp','delp','price','season','newseason'];
-let db=null,canWrite=true,loaded=false,group='',cfgMissing=false,unsubs=[];
+let db=null,canWrite=true,loaded=false,group='',cfgMissing=false,unsubs=[],raw={config:null,live:null,evenings:[],payments:[]},pendingRestore=null;
 const FB={apiKey:"AIzaSyBzdwlRTs0qi1zKZrU87i_UJqOyMBaHvXo",authDomain:"badminton-planner-67335.firebaseapp.com",projectId:"badminton-planner-67335",storageBucket:"badminton-planner-67335.firebasestorage.app",messagingSenderId:"293868263868",appId:"1:293868263868:web:373b850a465a5e9566f3b9"};
 const normCode=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,'-').replace(/[^a-z0-9æøå_-]/g,'');
 try{group=localStorage.getItem('bp-group')||''}catch(e){}
@@ -214,9 +214,15 @@ function vInd(){return `<h2>Indstillinger</h2>
   <h3>Pris pr. bold</h3><div class="row"><input id="price" inputmode="decimal" value="${esc(String(cfg.price).replace('.',','))}"><button class="btn sec" data-act="price">Gem pris</button></div>
   <h3>Sæson</h3><p class="note">Ranglisten tæller aftener fra denne dato. Historik og boldregnskab bevares.</p>
   <div class="row"><input id="sdate" type="date" value="${esc(cfg.seasonStart.slice(0,10))}"><button class="btn sec" data-act="season">Gem dato</button><button class="btn sec" data-act="newseason">Ny sæson fra i dag</button></div>
+  <h3>Backup</h3><p class="note">Gemmer alt i én fil: spillere, aftener, resultater og betalinger. Vælg fx OneDrive, når du gemmer.${lastBackup()?` Sidste backup fra denne enhed: ${esc(fmtD(lastBackup()))}.`:''}</p>
+  <div class="row"><button class="btn sec" data-act="backup">Download backup</button><label class="btn sec" style="display:inline-flex;align-items:center">Gendan fra fil<input id="restorefile" type="file" accept=".json,application/json" hidden></label></div>
+  ${pendingRestore?`<div class="card"><p>Filen indeholder <b>${pendingRestore.evenings.length}</b> aftener og <b>${pendingRestore.payments.length}</b> betalinger, gemt ${esc(fmtD(pendingRestore.exported))}. Gendannelse erstatter <b>alle</b> nuværende data i gruppen med filens indhold.</p>
+  <div class="row"><button class="btn danger" data-act="restore">${confirmKey==='restore'?'Tryk igen for at gendanne':'Gendan nu'}</button><button class="btn sec" data-act="norestore">Fortryd</button></div></div>`:''}
   <h3>Del med gruppen</h3><p class="note">Gruppekode: <b>${esc(group)}</b>. Linket nedenfor indeholder koden, så de andre bare skal åbne det og lægge appen på hjemmeskærmen. Del det kun i gruppen.</p>
   <div class="row"><button class="btn sec" data-act="invite">Kopiér invitationslink</button><button class="btn danger" data-act="logout">${confirmKey==='logout'?'Tryk igen for at skifte':'Skift gruppekode'}</button></div>`}
 
+function lastBackup(){try{return localStorage.getItem('bp-backup-'+group)||''}catch(e){return ''}}
+function backupData(){return{app:'badminton-planner',version:1,group,exported:new Date().toISOString(),config:raw.config,live:raw.live,evenings:raw.evenings,payments:raw.payments}}
 function vCode(){return `<h2>Gruppekode</h2><p class="note">Skriv jeres gruppekode. Den skal kun tastes én gang på denne telefon.</p>
   <div class="row"><input id="gcode" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="fx fjerbold-torsdag"><button class="btn" data-act="setcode">Fortsæt</button></div>`}
 function vNew(){return `<h2>Ny gruppe</h2><p class="note">Der findes ingen data for gruppekoden <b>${esc(group)}</b> endnu. Har du tastet forkert, så skift koden. Ellers opret gruppen.</p>
@@ -240,6 +246,10 @@ document.addEventListener('input',e=>{if(e.target.id)e.target.dataset.dirty=1});
 document.addEventListener('change',async e=>{if(e.target.id!=='ldate'||!live||!e.target.value)return;
   if(!db||!canWrite){toast('Du har kun læseadgang.');return}const iso=toIso(e.target.value);delete e.target.dataset.dirty;
   live={...live,date:iso};render();if(await w(db.doc('app/live').update({date:iso})))toast('Dato ændret.')});
+document.addEventListener('change',e=>{if(e.target.id!=='restorefile')return;const f=e.target.files&&e.target.files[0];if(!f)return;const r=new FileReader();
+  r.onload=()=>{try{const d=JSON.parse(r.result);const ok=x=>Array.isArray(x)&&x.every(o=>o&&typeof o==='object'&&typeof o.id==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(o.id));
+    if(d.app!=='badminton-planner'||!ok(d.evenings)||!ok(d.payments))throw 0;pendingRestore={exported:String(d.exported||''),config:d.config&&typeof d.config==='object'?d.config:null,live:d.live&&typeof d.live==='object'?d.live:null,evenings:d.evenings,payments:d.payments};confirmKey='';render()}
+    catch(x){toast('Filen er ikke en gyldig backup.')}};r.readAsText(f);e.target.value=''});
 document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const m={gname:'addg',pname:'addp',payamt:'pay',balls:'end'}[e.target.id];if(m){e.preventDefault();act(m,{})}});
 document.addEventListener('click',e=>{const nb=e.target.closest('nav button');if(nb){tab=nb.dataset.tab;confirmKey='';try{localStorage.setItem('bp-tab',tab)}catch(x){}render();scrollTo(0,0);return}
   const b=e.target.closest('[data-act]');if(b)act(b.dataset.act,b.dataset)});
@@ -265,6 +275,18 @@ async function act(a,d){
   else if(a==='newgroup'){cfgMissing=false;w(db.doc('app/config').set({players:['Jan','René','Stig','Fiv','Jonas'],price:20,seasonStart:''}))}
   else if(a==='logout'||a==='logout2'){if(a==='logout'&&!two('logout'))return;unsubs.forEach(u=>{try{u()}catch(x){}});unsubs=[];group='';cfgMissing=false;live=null;evenings=[];payments=[];cfg={players:[],price:20,seasonStart:''};try{localStorage.removeItem('bp-group')}catch(x){}}
   else if(a==='invite'){const u=location.origin+location.pathname+'?g='+encodeURIComponent(group);try{await navigator.clipboard.writeText(u);toast('Link kopieret. Del det i gruppechatten.')}catch(x){toast(u)}return}
+  else if(a==='backup'){const blob=new Blob([JSON.stringify(backupData(),null,1)],{type:'application/json'});const u=URL.createObjectURL(blob);const l=document.createElement('a');
+    l.href=u;l.download=`badminton-backup-${group}-${dstr(new Date())}.json`;document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);
+    try{localStorage.setItem('bp-backup-'+group,new Date().toISOString())}catch(x){}toast('Backup gemt.')}
+  else if(a==='norestore'){pendingRestore=null;confirmKey=''}
+  else if(a==='restore'){if(!pendingRestore||!two('restore'))return;const p=pendingRestore,ops=[];
+    const keepE=new Set(p.evenings.map(e=>e.id)),keepP=new Set(p.payments.map(e=>e.id));
+    raw.evenings.forEach(e=>{if(!keepE.has(e.id))ops.push(['del','evenings/'+e.id])});raw.payments.forEach(e=>{if(!keepP.has(e.id))ops.push(['del','payments/'+e.id])});
+    const strip=o=>{const c={...o};delete c.id;return c};
+    p.evenings.forEach(e=>ops.push(['set','evenings/'+e.id,strip(e)]));p.payments.forEach(e=>ops.push(['set','payments/'+e.id,strip(e)]));
+    if(p.config)ops.push(['set','app/config',p.config]);ops.push(p.live?['set','app/live',p.live]:['del','app/live']);
+    if(ops.length>480){toast('Backuppen er for stor til at gendanne på én gang.');return}
+    pendingRestore=null;if(await w(db.batch(ops)))toast('Data gendannet.');render();return}
   else if(a==='cancel'){if(!two('cancel'))return;await w(db.doc('app/live').delete());return}
   else if(a==='copy'||a==='copyev'){const e=a==='copy'?live:evenings.find(x=>x.id===d.id);if(!e)return;
     try{await navigator.clipboard.writeText(planText(e));toast('Kopieret. Indsæt i gruppechatten.')}catch(x){toast('Kopiering blev afvist af browseren.')}return}
@@ -285,7 +307,8 @@ function wrap(base){
     onSnapshot:(n,e)=>F.onSnapshot(r,s=>n({exists:s.exists(),data:()=>s.data(),metadata:s.metadata}),e)}};
   const C=p=>{const c=F.collection(fs,base+p);return{add:d=>F.setDoc(F.doc(c),d),
     orderBy:(f,dir)=>({onSnapshot:(n,e)=>F.onSnapshot(F.query(c,F.orderBy(f,dir)),q=>n({docs:q.docs.map(x=>({id:x.id,data:()=>x.data()}))}),e)})}};
-  return{doc:D,collection:C}}
+  const B=ops=>{const b=F.writeBatch(fs);ops.forEach(([t,p,d])=>{const r=F.doc(fs,base+p);t==='set'?b.set(r,d):b.delete(r)});return b.commit()};
+  return{doc:D,collection:C,batch:B}}
 async function connect(){
   render();if(!group)return;
   loaded=false;$('#status').textContent='Henter gruppens data …';
@@ -296,10 +319,10 @@ async function connect(){
   db=wrap('groups/'+group+'/');
   const err=()=>{$('#status').textContent='Forbindelsen til data blev afbrudt. Genindlæs siden.'};
   const ok=m=>{if(!m.fromCache){loaded=true;clearTimeout(timer)}$('#status').textContent=m.fromCache?'Offline: viser gemte data':'Gruppe: '+group};
-  unsubs.push(db.doc('app/config').onSnapshot(s=>{ok(s.metadata);if(s.exists){const x=s.data();cfgMissing=false;cfg={players:arr(x.players),price:Number(x.price)||0,seasonStart:String(x.seasonStart||'')}}else if(!s.metadata.fromCache)cfgMissing=true;render()},err));
-  unsubs.push(db.doc('app/live').onSnapshot(s=>{const x=s.exists?s.data():null;live=x&&Array.isArray(x.rounds)?{date:String(x.date||''),members:arr(x.members),guests:arr(x.guests),rounds:x.rounds.map(normRound)}:null;if(!live)openRound=-1;render()},err));
-  unsubs.push(db.collection('evenings').orderBy('date','desc').onSnapshot(q=>{evenings=q.docs.map(d=>normEv({id:d.id,...d.data()}));render()},err));
-  unsubs.push(db.collection('payments').orderBy('date','desc').onSnapshot(q=>{payments=q.docs.map(d=>({id:d.id,...d.data()}));render()},err));
+  unsubs.push(db.doc('app/config').onSnapshot(s=>{ok(s.metadata);raw.config=s.exists?s.data():null;if(s.exists){const x=s.data();cfgMissing=false;cfg={players:arr(x.players),price:Number(x.price)||0,seasonStart:String(x.seasonStart||'')}}else if(!s.metadata.fromCache)cfgMissing=true;render()},err));
+  unsubs.push(db.doc('app/live').onSnapshot(s=>{const x=s.exists?s.data():null;raw.live=x;live=x&&Array.isArray(x.rounds)?{date:String(x.date||''),members:arr(x.members),guests:arr(x.guests),rounds:x.rounds.map(normRound)}:null;if(!live)openRound=-1;render()},err));
+  unsubs.push(db.collection('evenings').orderBy('date','desc').onSnapshot(q=>{raw.evenings=q.docs.map(d=>({id:d.id,...d.data()}));evenings=q.docs.map(d=>normEv({id:d.id,...d.data()}));render()},err));
+  unsubs.push(db.collection('payments').orderBy('date','desc').onSnapshot(q=>{raw.payments=q.docs.map(d=>({id:d.id,...d.data()}));payments=q.docs.map(d=>({id:d.id,...d.data()}));render()},err));
 }
 connect();
 }
