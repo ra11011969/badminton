@@ -86,6 +86,8 @@ nav button.on{color:var(--blue)}
 .seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:var(--card2);border-radius:12px;padding:4px}
 .seg button{min-height:44px;border:0;border-radius:9px;background:none;color:var(--mute);font:600 15px Inter,sans-serif;cursor:pointer}.seg button.on{background:var(--blue);color:#06121f}
 .mini small{color:var(--mute)}
+.match{display:grid;grid-template-columns:minmax(0,1fr) 3.2em minmax(0,1fr);gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);font-size:15px}
+.match b{text-align:center;font-variant-numeric:tabular-nums}.match span:last-child{text-align:right}
 #toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:9;max-width:90vw}
 #toast.show{opacity:1}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
@@ -119,7 +121,7 @@ const dstr=v=>{const d=v instanceof Date?v:new Date(v);if(isNaN(d))return '';ret
 const toIso=s=>new Date(s+'T12:00:00').toISOString();
 const kr=n=>(Number(n)||0).toLocaleString('da-DK',{minimumFractionDigits:2,maximumFractionDigits:2})+' kr.';
 const num=(n,d=1)=>(Number(n)||0).toLocaleString('da-DK',{maximumFractionDigits:d});
-const PTS={'2-0':[3,0],'2-1':[2,1],'1-2':[1,2],'0-2':[0,3],'1-0':[2,0],'0-1':[0,2]};
+const PTS={'2-0':[3,0],'2-1':[2,1],'1-2':[1,2],'0-2':[0,3]};
 const WRITES=['buy','use','buyer','low','deltx','tog','addg','delg','start','gen','res','end','cancel','delev','pay','delpay','addp','delp','price','season','newseason'];
 let db=null,canWrite=true,loaded=false,group='',cfgMissing=false,unsubs=[],raw={config:null,live:null,evenings:[],payments:[],purchases:[],usage:[]},pendingRestore=null;
 const FB={apiKey:"AIzaSyBzdwlRTs0qi1zKZrU87i_UJqOyMBaHvXo",authDomain:"badminton-planner-67335.firebaseapp.com",projectId:"badminton-planner-67335",storageBucket:"badminton-planner-67335.firebasestorage.app",messagingSenderId:"293868263868",appId:"1:293868263868:web:373b850a465a5e9566f3b9"};
@@ -211,7 +213,7 @@ function vRang(){const {st,pairs}=stats();const names=Object.keys(st).sort((a,b)
 
 function vHist(){if(!evenings.length)return '<h2>Historik</h2><p class="note">Ingen spilleaftener gemt endnu.</p>';
   return `<h2>Historik</h2>${evenings.map(e=>{const s=evScores(e.rounds,e.guests);return `<details class="card"><summary><b>${esc(fmtD(e.date))}</b><span><span class="crown">♛</span> ${esc(e.winners.join(' & ')||'Uafgjort')} · ${num(e.balls)} bolde</span></summary>
-    ${e.rounds.map(r=>`<div class="mini"><span>R${r.n} ${esc(r.t1.join(' & '))}</span><b class="${r.res?'pos':''}">${r.res?esc(r.res):'ikke spillet'}</b><span style="text-align:right">${esc(r.t2.join(' & '))}</span></div>`).join('')}
+    ${e.rounds.map(r=>`<div class="match"><span>R${r.n} ${esc(r.t1.join(' & '))}</span><b class="${r.res?'pos':''}">${r.res?esc(r.res):'–'}</b><span>${esc(r.t2.join(' & '))}</span></div>`).join('')}
     ${scoreTable(s)}<div class="row"><button class="btn sec" data-act="copyev" data-id="${esc(e.id)}">Kopiér</button><button class="btn danger" data-act="delev" data-id="${esc(e.id)}">${confirmKey==='ev:'+e.id?'Tryk igen for at slette':'Slet aften'}</button></div></details>`}).join('')}`}
 
 function vBolde(){const b=ballAcc(),stock=stockBalls(),avg=avgPrice(),low=stock<cfg.lowTubes*TUBE;
