@@ -80,6 +80,12 @@ nav{position:fixed;left:0;right:0;bottom:0;background:#0c1016;border-top:1px sol
 nav button{min-height:62px;background:none;border:0;color:var(--mute);font:500 12px Inter,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;cursor:pointer}
 nav button svg{width:22px;height:22px}
 nav button.on{color:var(--blue)}
+
+.stock .big{font:700 52px/1 "Barlow Condensed";color:var(--gr);margin-bottom:4px}.stock .big.pos{color:var(--or)}
+.warn{color:var(--or);font-weight:600;margin:8px 0 0}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:var(--card2);border-radius:12px;padding:4px}
+.seg button{min-height:44px;border:0;border-radius:9px;background:none;color:var(--mute);font:600 15px Inter,sans-serif;cursor:pointer}.seg button.on{background:var(--blue);color:#06121f}
+.mini small{color:var(--mute)}
 #toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:9;max-width:90vw}
 #toast.show{opacity:1}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
@@ -114,13 +120,14 @@ const toIso=s=>new Date(s+'T12:00:00').toISOString();
 const kr=n=>(Number(n)||0).toLocaleString('da-DK',{minimumFractionDigits:2,maximumFractionDigits:2})+' kr.';
 const num=(n,d=1)=>(Number(n)||0).toLocaleString('da-DK',{maximumFractionDigits:d});
 const PTS={'2-0':[3,0],'2-1':[2,1],'1-2':[1,2],'0-2':[0,3],'1-0':[2,0],'0-1':[0,2]};
-const WRITES=['tog','addg','delg','start','gen','res','end','cancel','delev','pay','delpay','addp','delp','price','season','newseason'];
-let db=null,canWrite=true,loaded=false,group='',cfgMissing=false,unsubs=[],raw={config:null,live:null,evenings:[],payments:[]},pendingRestore=null;
+const WRITES=['buy','use','buyer','low','deltx','tog','addg','delg','start','gen','res','end','cancel','delev','pay','delpay','addp','delp','price','season','newseason'];
+let db=null,canWrite=true,loaded=false,group='',cfgMissing=false,unsubs=[],raw={config:null,live:null,evenings:[],payments:[],purchases:[],usage:[]},pendingRestore=null;
 const FB={apiKey:"AIzaSyBzdwlRTs0qi1zKZrU87i_UJqOyMBaHvXo",authDomain:"badminton-planner-67335.firebaseapp.com",projectId:"badminton-planner-67335",storageBucket:"badminton-planner-67335.firebasestorage.app",messagingSenderId:"293868263868",appId:"1:293868263868:web:373b850a465a5e9566f3b9"};
 const normCode=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,'-').replace(/[^a-z0-9æøå_-]/g,'');
 try{group=localStorage.getItem('bp-group')||''}catch(e){}
 {const g=new URLSearchParams(location.search).get('g');if(g){group=normCode(g);try{localStorage.setItem('bp-group',group)}catch(e){}history.replaceState(null,'',location.pathname)}}
-let cfg={players:[],price:20,seasonStart:''},live=null,evenings=[],payments=[];
+let cfg={players:[],price:20,seasonStart:'',buyer:'',lowTubes:6},live=null,evenings=[],payments=[],purchases=[],usage=[],uSel=new Set(),bTab='buy';
+const TUBE=12;
 let tab='aften',setup={present:null,guests:[],starter:null},openRound=-1,confirmKey='';
 try{const t=localStorage.getItem('bp-tab');if(t)tab=t}catch(e){}
 
@@ -143,9 +150,15 @@ function stats(){const st={},pairs={};const add=n=>st[n]||(st[n]={pts:0,m:0,w:0,
       [[r.t1,p[0],w1],[r.t2,p[1],!w1]].forEach(([t,pt,win])=>{t.forEach(n=>{if(e.guests.includes(n))return;const s=add(n);s.pts+=pt;s.m++;if(win)s.w++});
         if(t.length===2&&!t.some(n=>e.guests.includes(n))){const k=[...t].sort().join(' & ');const q=pairs[k]||(pairs[k]={m:0,w:0});q.m++;if(win)q.w++}})}}
   return {st,pairs}}
-function ballAcc(){const b={};const add=n=>b[n]||(b[n]={used:0,cost:0,paid:0});cfg.players.forEach(add);
-  for(const e of evenings){if(!e.members.length||!e.balls)continue;const sh=e.balls/e.members.length,pr=e.price??cfg.price;e.members.forEach(n=>{const x=add(n);x.used+=sh;x.cost+=sh*pr})}
-  for(const p of payments)add(String(p.name)).paid+=Number(p.amount)||0;return b}
+const avgPrice=()=>{let b=0,t=0;for(const p of purchases){b+=Number(p.balls)||0;t+=Number(p.total)||0}return b>0?t/b:cfg.price};
+const stockBalls=()=>purchases.reduce((s,p)=>s+(Number(p.balls)||0),0)-evenings.reduce((s,e)=>s+e.balls,0)-usage.reduce((s,u)=>s+(Number(u.balls)||0),0);
+function ballAcc(){const b={};const add=n=>b[n]||(b[n]={used:0,cost:0,paid:0,credit:0});cfg.players.forEach(add);
+  const share=(names,balls,pr)=>{if(!names.length||!balls)return;const sh=balls/names.length;names.forEach(n=>{const x=add(n);x.used+=sh;x.cost+=sh*pr})};
+  for(const e of evenings)share(e.members,e.balls,e.price??cfg.price);
+  for(const u of usage)share(arr(u.players),Number(u.balls)||0,u.price==null?cfg.price:Number(u.price));
+  for(const p of purchases)add(String(p.buyer||cfg.buyer)).credit+=Number(p.total)||0;
+  for(const p of payments){const amt=Number(p.amount)||0;add(String(p.name)).paid+=amt;add(String(p.to||cfg.buyer)).credit-=amt}
+  for(const n in b)b[n].bal=b[n].cost-b[n].paid-b[n].credit;return b}
 
 function planText(e){let t=`🏸 Badminton ${fmtD(e.date)}\n\n`;
   for(const r of e.rounds){t+=`Runde ${r.n}${r.out?` (over: ${r.out})`:''}\n${r.t1.join(' & ')} ${r.res?`[${r.res}]`:'vs'} ${r.t2.join(' & ')}\n\n`}
@@ -201,28 +214,45 @@ function vHist(){if(!evenings.length)return '<h2>Historik</h2><p class="note">In
     ${e.rounds.map(r=>`<div class="mini"><span>R${r.n} ${esc(r.t1.join(' & '))}</span><b class="${r.res?'pos':''}">${r.res?esc(r.res):'ikke spillet'}</b><span style="text-align:right">${esc(r.t2.join(' & '))}</span></div>`).join('')}
     ${scoreTable(s)}<div class="row"><button class="btn sec" data-act="copyev" data-id="${esc(e.id)}">Kopiér</button><button class="btn danger" data-act="delev" data-id="${esc(e.id)}">${confirmKey==='ev:'+e.id?'Tryk igen for at slette':'Slet aften'}</button></div></details>`}).join('')}`}
 
-function vBolde(){const b=ballAcc();const names=Object.keys(b).sort((x,y)=>(b[y].cost-b[y].paid)-(b[x].cost-b[x].paid));
-  return `<h2>Boldregnskab</h2><p class="note">Pris pr. bold: ${kr(cfg.price)}. Hver aften gemmer den pris, der gjaldt da.</p>
-  <div class="card"><table class="stack"><thead><tr><th>Spiller</th><th class="n">Bolde</th><th class="n">Forbrug</th><th class="n">Betalt</th><th class="n">Skylder</th></tr></thead><tbody>
-  ${names.map(n=>{const x=b[n],bal=x.cost-x.paid;return `<tr><td><b>${esc(n)}</b></td><td class="n">${num(x.used)}</td><td class="n">${kr(x.cost)}</td><td class="n">${kr(x.paid)}</td><td class="n ${bal>0.004?'pos':'neg'}">${bal>0.004?kr(bal):bal<-0.004?kr(-bal)+' til gode':'0'}</td></tr>`}).join('')}</tbody></table></div>
-  <h3>Registrér betaling</h3><div class="card"><div class="row"><select id="payname" aria-label="Spiller">${names.map(n=>`<option>${esc(n)}</option>`).join('')}</select><input id="payamt" inputmode="decimal" placeholder="Beløb i kr."><button class="btn" data-act="pay">Gem betaling</button></div></div>
-  ${payments.length?`<h3>Seneste betalinger</h3><div class="card"><table><tbody>${payments.slice(0,20).map(p=>`<tr><td>${esc(fmtD(p.date))}</td><td>${esc(p.name)}</td><td class="n neg">${kr(p.amount)}</td><td class="n"><button class="link" style="color:var(--red)" data-act="delpay" data-id="${esc(p.id)}">${confirmKey==='pay:'+p.id?'Bekræft':'Slet'}</button></td></tr>`).join('')}</tbody></table></div>`:''}`}
+function vBolde(){const b=ballAcc(),stock=stockBalls(),avg=avgPrice(),low=stock<cfg.lowTubes*TUBE;
+  const names=Object.keys(b).sort((x,y)=>b[y].bal-b[x].bal);const buyer=cfg.buyer;
+  const opt=(sel,ex)=>cfg.players.filter(n=>n!==ex).map(n=>`<option ${n===sel?'selected':''}>${esc(n)}</option>`).join('');
+  const tx=[...purchases.map(p=>({k:'purchases',id:p.id,date:p.date,t:`Køb: ${num((Number(p.balls)||0)/TUBE)} rør (${num(p.balls,0)} bolde) til ${kr(p.total)}`,s:`${p.buyer||buyer} lagde ud`})),
+    ...usage.map(u=>({k:'usage',id:u.id,date:u.date,t:`Ekstra forbrug: ${num(u.balls)} bolde`,s:arr(u.players).join(' & ')})),
+    ...payments.map(p=>({k:'payments',id:p.id,date:p.date,t:`Betaling: ${kr(p.amount)}`,s:`${p.name} til ${p.to||buyer}`}))].sort((x,y)=>String(y.date).localeCompare(String(x.date))).slice(0,30);
+  const tabs=[['buy','Køb'],['use','Ekstra forbrug'],['pay','Betaling']];
+  const form=bTab==='buy'?`<div class="row"><input id="bdate" type="date" aria-label="Dato" value="${dstr(new Date())}"><select id="bbuyer" aria-label="Købt af">${opt(buyer)}</select></div>
+    <div class="row"><input id="btubes" inputmode="decimal" placeholder="Antal rør (à ${TUBE} bolde)"><input id="btotal" inputmode="decimal" placeholder="Samlet pris i kr."></div><button class="btn" data-act="buy">Gem køb</button>`
+  :bTab==='use'?`<p class="note">Fx en single uden for spilleaftenen. Prisen deles mellem dem, der spillede.</p><div class="row"><input id="udate" type="date" aria-label="Dato" value="${dstr(new Date())}"><input id="uballs" inputmode="decimal" placeholder="Antal bolde"></div>
+    <div class="chips">${cfg.players.map(n=>`<button class="chip ${uSel.has(n)?'on':''}" data-act="utog" data-n="${esc(n)}">${esc(n)}</button>`).join('')}</div><div class="row"><button class="btn" data-act="use">Gem forbrug</button></div>`
+  :`<div class="row"><select id="payname" aria-label="Hvem betalte">${opt(cfg.players.find(n=>n!==buyer),buyer)}</select><input id="payamt" inputmode="decimal" placeholder="Beløb i kr."></div><p class="note">Betales til ${esc(buyer)}.</p><button class="btn" data-act="pay">Gem betaling</button>`;
+  return `<h2>Bolde</h2>
+  <div class="card stock"><div class="big ${low?'pos':''}">${num(stock/TUBE)} rør</div><div>${num(stock,0)} bolde på lager · gennemsnitspris ${kr(avg)} pr. bold</div>
+  ${!purchases.length?`<p class="note">Ingen køb registreret endnu. Registrér de bolde, ${esc(buyer)} har liggende, som første køb. Indtil da bruges startprisen.</p>`:low?`<p class="warn">Tid til at købe bolde. Der er under ${num(cfg.lowTubes)} rør tilbage.</p>`:''}</div>
+  <h3>Regnskab</h3><div class="card"><table class="stack"><thead><tr><th>Spiller</th><th class="n">Bolde</th><th class="n">Forbrug</th><th class="n">Betalt/udlagt</th><th class="n">Status</th></tr></thead><tbody>
+  ${names.map(n=>{const x=b[n];return `<tr><td><b>${esc(n)}</b></td><td class="n">${num(x.used)}</td><td class="n">${kr(x.cost)}</td><td class="n">${kr(x.paid+x.credit)}</td><td class="n ${x.bal>0.004?'pos':'neg'}">${x.bal>0.004?`skylder ${kr(x.bal)}`:x.bal<-0.004?`${kr(-x.bal)} til gode`:'0'}</td></tr>`}).join('')}</tbody></table>
+  <p class="note">${esc(buyer)}s tilgodehavende omfatter også bolde, der ligger på lager og endnu ikke er brugt.</p></div>
+  <h3>Registrér</h3><div class="seg">${tabs.map(([k,l])=>`<button class="${bTab===k?'on':''}" data-act="btab" data-k="${k}">${l}</button>`).join('')}</div><div class="card">${form}</div>
+  ${tx.length?`<h3>Seneste bevægelser</h3><div class="card">${tx.map(x=>`<div class="mini"><span>${esc(fmtD(x.date))}<br><b>${esc(x.t)}</b><br><small>${esc(x.s)}</small></span><button class="link" style="color:var(--red)" data-act="deltx" data-k="${x.k}" data-id="${esc(x.id)}">${confirmKey===x.k+':'+x.id?'Bekræft':'Slet'}</button></div>`).join('')}</div>`:''}`}
 
 function vInd(){return `<h2>Indstillinger</h2>
   <h3>Faste spillere</h3><div class="chips">${cfg.players.map((n,i)=>`<button class="chip on" data-act="delp" data-i="${i}">${esc(n)} ${confirmKey==='p:'+i?'– fjern?':'✕'}</button>`).join('')}</div>
   <div class="row"><input id="pname" placeholder="Ny spiller" autocomplete="off"><button class="btn sec" data-act="addp">Tilføj</button></div>
-  <h3>Pris pr. bold</h3><div class="row"><input id="price" inputmode="decimal" value="${esc(String(cfg.price).replace('.',','))}"><button class="btn sec" data-act="price">Gem pris</button></div>
+  <h3>Bolde</h3><p class="note">Startprisen bruges kun, indtil første køb er registreret.</p>
+  <div class="row"><input id="price" inputmode="decimal" aria-label="Startpris pr. bold" value="${esc(String(cfg.price).replace('.',','))}"><button class="btn sec" data-act="price">Gem startpris</button></div>
+  <div class="row"><select id="cbuyer" aria-label="Hvem køber bolde">${cfg.players.map(n=>`<option ${n===cfg.buyer?'selected':''}>${esc(n)}</option>`).join('')}</select><button class="btn sec" data-act="buyer">Gem indkøber</button></div>
+  <div class="row"><input id="lowt" inputmode="decimal" aria-label="Advar ved under antal rør" value="${esc(String(cfg.lowTubes))}"><button class="btn sec" data-act="low">Gem lav-lager-grænse (rør)</button></div>
   <h3>Sæson</h3><p class="note">Ranglisten tæller aftener fra denne dato. Historik og boldregnskab bevares.</p>
   <div class="row"><input id="sdate" type="date" value="${esc(cfg.seasonStart.slice(0,10))}"><button class="btn sec" data-act="season">Gem dato</button><button class="btn sec" data-act="newseason">Ny sæson fra i dag</button></div>
   <h3>Backup</h3><p class="note">Gemmer alt i én fil: spillere, aftener, resultater og betalinger. Vælg fx OneDrive, når du gemmer.${lastBackup()?` Sidste backup fra denne enhed: ${esc(fmtD(lastBackup()))}.`:''}</p>
   <div class="row"><button class="btn sec" data-act="backup">Download backup</button><label class="btn sec" style="display:inline-flex;align-items:center">Gendan fra fil<input id="restorefile" type="file" accept=".json,application/json" hidden></label></div>
-  ${pendingRestore?`<div class="card"><p>Filen indeholder <b>${pendingRestore.evenings.length}</b> aftener og <b>${pendingRestore.payments.length}</b> betalinger, gemt ${esc(fmtD(pendingRestore.exported))}. Gendannelse erstatter <b>alle</b> nuværende data i gruppen med filens indhold.</p>
+  ${pendingRestore?`<div class="card"><p>Filen indeholder <b>${pendingRestore.evenings.length}</b> aftener og <b>${pendingRestore.payments.length}</b> betalinger og <b>${pendingRestore.purchases.length}</b> boldkøb, gemt ${esc(fmtD(pendingRestore.exported))}. Gendannelse erstatter <b>alle</b> nuværende data i gruppen med filens indhold.</p>
   <div class="row"><button class="btn danger" data-act="restore">${confirmKey==='restore'?'Tryk igen for at gendanne':'Gendan nu'}</button><button class="btn sec" data-act="norestore">Fortryd</button></div></div>`:''}
   <h3>Del med gruppen</h3><p class="note">Gruppekode: <b>${esc(group)}</b>. Linket nedenfor indeholder koden, så de andre bare skal åbne det og lægge appen på hjemmeskærmen. Del det kun i gruppen.</p>
   <div class="row"><button class="btn sec" data-act="invite">Kopiér invitationslink</button><button class="btn danger" data-act="logout">${confirmKey==='logout'?'Tryk igen for at skifte':'Skift gruppekode'}</button></div>`}
 
 function lastBackup(){try{return localStorage.getItem('bp-backup-'+group)||''}catch(e){return ''}}
-function backupData(){return{app:'badminton-planner',version:1,group,exported:new Date().toISOString(),config:raw.config,live:raw.live,evenings:raw.evenings,payments:raw.payments}}
+function backupData(){return{app:'badminton-planner',version:1,group,exported:new Date().toISOString(),config:raw.config,live:raw.live,evenings:raw.evenings,payments:raw.payments,purchases:raw.purchases,usage:raw.usage}}
 function vCode(){return `<h2>Gruppekode</h2><p class="note">Skriv jeres gruppekode. Den skal kun tastes én gang på denne telefon.</p>
   <div class="row"><input id="gcode" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="fx fjerbold-torsdag"><button class="btn" data-act="setcode">Fortsæt</button></div>`}
 function vNew(){return `<h2>Ny gruppe</h2><p class="note">Der findes ingen data for gruppekoden <b>${esc(group)}</b> endnu. Har du tastet forkert, så skift koden. Ellers opret gruppen.</p>
@@ -248,9 +278,9 @@ document.addEventListener('change',async e=>{if(e.target.id!=='ldate'||!live||!e
   live={...live,date:iso};render();if(await w(db.doc('app/live').update({date:iso})))toast('Dato ændret.')});
 document.addEventListener('change',e=>{if(e.target.id!=='restorefile')return;const f=e.target.files&&e.target.files[0];if(!f)return;const r=new FileReader();
   r.onload=()=>{try{const d=JSON.parse(r.result);const ok=x=>Array.isArray(x)&&x.every(o=>o&&typeof o==='object'&&typeof o.id==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(o.id));
-    if(d.app!=='badminton-planner'||!ok(d.evenings)||!ok(d.payments))throw 0;pendingRestore={exported:String(d.exported||''),config:d.config&&typeof d.config==='object'?d.config:null,live:d.live&&typeof d.live==='object'?d.live:null,evenings:d.evenings,payments:d.payments};confirmKey='';render()}
+    d.purchases=d.purchases||[];d.usage=d.usage||[];if(d.app!=='badminton-planner'||!ok(d.evenings)||!ok(d.payments)||!ok(d.purchases)||!ok(d.usage))throw 0;pendingRestore={exported:String(d.exported||''),config:d.config&&typeof d.config==='object'?d.config:null,live:d.live&&typeof d.live==='object'?d.live:null,evenings:d.evenings,payments:d.payments,purchases:d.purchases,usage:d.usage};confirmKey='';render()}
     catch(x){toast('Filen er ikke en gyldig backup.')}};r.readAsText(f);e.target.value=''});
-document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const m={gname:'addg',pname:'addp',payamt:'pay',balls:'end'}[e.target.id];if(m){e.preventDefault();act(m,{})}});
+document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const m={gname:'addg',pname:'addp',payamt:'pay',balls:'end',btotal:'buy',uballs:'use'}[e.target.id];if(m){e.preventDefault();act(m,{})}});
 document.addEventListener('click',e=>{const nb=e.target.closest('nav button');if(nb){tab=nb.dataset.tab;confirmKey='';try{localStorage.setItem('bp-tab',tab)}catch(x){}render();scrollTo(0,0);return}
   const b=e.target.closest('[data-act]');if(b)act(b.dataset.act,b.dataset)});
 
@@ -269,21 +299,19 @@ async function act(a,d){
   else if(a==='closer')openRound=-1;
   else if(a==='res'){const rounds=live.rounds.map(r=>({...r}));rounds[+d.i].res=d.k;openRound=-1;live={...live,rounds};render();await w(db.doc('app/live').update({rounds}));return}
   else if(a==='end'){const balls=parseFloat(val('balls').replace(',','.'))||0;const s=evScores(live.rounds,live.guests);
-    const ev={date:live.date,members:live.members,guests:live.guests,rounds:live.rounds,balls,price:cfg.price,scores:s,winners:winnersOf(s)};
+    const ev={date:live.date,members:live.members,guests:live.guests,rounds:live.rounds,balls,price:avgPrice(),scores:s,winners:winnersOf(s)};
     w(db.collection('evenings').add(ev));w(db.doc('app/live').delete());setup={present:null,guests:[],starter:null};tab='hist';toast('Aftenen er gemt.')}
   else if(a==='setcode'){const c=normCode(val('gcode'));if(c.length<4){toast('Koden skal være mindst 4 tegn.');return}group=c;try{localStorage.setItem('bp-group',c)}catch(x){}connect();return}
-  else if(a==='newgroup'){cfgMissing=false;w(db.doc('app/config').set({players:['Jan','René','Stig','Fiv','Jonas'],price:20,seasonStart:''}))}
-  else if(a==='logout'||a==='logout2'){if(a==='logout'&&!two('logout'))return;unsubs.forEach(u=>{try{u()}catch(x){}});unsubs=[];group='';cfgMissing=false;live=null;evenings=[];payments=[];cfg={players:[],price:20,seasonStart:''};try{localStorage.removeItem('bp-group')}catch(x){}}
+  else if(a==='newgroup'){cfgMissing=false;w(db.doc('app/config').set({players:['Jan','René','Stig','Fiv','Jonas'],price:20,seasonStart:'',buyer:'Jan',lowTubes:6}))}
+  else if(a==='logout'||a==='logout2'){if(a==='logout'&&!two('logout'))return;unsubs.forEach(u=>{try{u()}catch(x){}});unsubs=[];group='';cfgMissing=false;live=null;evenings=[];payments=[];cfg={players:[],price:20,seasonStart:'',buyer:'',lowTubes:6};purchases=[];usage=[];try{localStorage.removeItem('bp-group')}catch(x){}}
   else if(a==='invite'){const u=location.origin+location.pathname+'?g='+encodeURIComponent(group);try{await navigator.clipboard.writeText(u);toast('Link kopieret. Del det i gruppechatten.')}catch(x){toast(u)}return}
   else if(a==='backup'){const blob=new Blob([JSON.stringify(backupData(),null,1)],{type:'application/json'});const u=URL.createObjectURL(blob);const l=document.createElement('a');
     l.href=u;l.download=`badminton-backup-${group}-${dstr(new Date())}.json`;document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);
     try{localStorage.setItem('bp-backup-'+group,new Date().toISOString())}catch(x){}toast('Backup gemt.')}
   else if(a==='norestore'){pendingRestore=null;confirmKey=''}
   else if(a==='restore'){if(!pendingRestore||!two('restore'))return;const p=pendingRestore,ops=[];
-    const keepE=new Set(p.evenings.map(e=>e.id)),keepP=new Set(p.payments.map(e=>e.id));
-    raw.evenings.forEach(e=>{if(!keepE.has(e.id))ops.push(['del','evenings/'+e.id])});raw.payments.forEach(e=>{if(!keepP.has(e.id))ops.push(['del','payments/'+e.id])});
     const strip=o=>{const c={...o};delete c.id;return c};
-    p.evenings.forEach(e=>ops.push(['set','evenings/'+e.id,strip(e)]));p.payments.forEach(e=>ops.push(['set','payments/'+e.id,strip(e)]));
+    for(const k of ['evenings','payments','purchases','usage']){const keep=new Set(p[k].map(e=>e.id));raw[k].forEach(e=>{if(!keep.has(e.id))ops.push(['del',k+'/'+e.id])});p[k].forEach(e=>ops.push(['set',k+'/'+e.id,strip(e)]))}
     if(p.config)ops.push(['set','app/config',p.config]);ops.push(p.live?['set','app/live',p.live]:['del','app/live']);
     if(ops.length>480){toast('Backuppen er for stor til at gendanne på én gang.');return}
     pendingRestore=null;if(await w(db.batch(ops)))toast('Data gendannet.');render();return}
@@ -292,8 +320,18 @@ async function act(a,d){
     try{await navigator.clipboard.writeText(planText(e));toast('Kopieret. Indsæt i gruppechatten.')}catch(x){toast('Kopiering blev afvist af browseren.')}return}
   else if(a==='delev'){if(!two('ev:'+d.id))return;await w(db.doc('evenings/'+d.id).delete());return}
   else if(a==='pay'){const amt=parseFloat(val('payamt').replace(',','.'));const n=val('payname');if(!n||!(amt>0)){toast('Skriv et beløb.');return}
-    w(db.collection('payments').add({name:n,amount:amt,date:new Date().toISOString()}));clear('payamt');toast('Betaling gemt.');return}
-  else if(a==='delpay'){if(!two('pay:'+d.id))return;await w(db.doc('payments/'+d.id).delete());return}
+    w(db.collection('payments').add({name:n,to:cfg.buyer,amount:amt,date:new Date().toISOString()}));clear('payamt');toast('Betaling gemt.');return}
+  else if(a==='deltx'){if(!['purchases','usage','payments'].includes(d.k)||!two(d.k+':'+d.id))return;await w(db.doc(d.k+'/'+d.id).delete());return}
+  else if(a==='btab'){bTab=d.k;confirmKey=''}
+  else if(a==='utog'){uSel.has(d.n)?uSel.delete(d.n):uSel.add(d.n)}
+  else if(a==='buy'){const tubes=parseFloat(val('btubes').replace(',','.')),total=parseFloat(val('btotal').replace(',','.')),dt=val('bdate'),by=val('bbuyer')||cfg.buyer;
+    if(!(tubes>0)||!(total>=0)){toast('Skriv antal rør og pris.');return}const balls=Math.round(tubes*TUBE);
+    w(db.collection('purchases').add({date:dt?toIso(dt):new Date().toISOString(),tubes,balls,total,buyer:by}));clear('btubes');clear('btotal');toast(`Køb gemt: ${balls} bolde.`)}
+  else if(a==='use'){const balls=parseFloat(val('uballs').replace(',','.')),dt=val('udate'),pl=cfg.players.filter(n=>uSel.has(n));
+    if(!(balls>0)||!pl.length){toast('Vælg spillere og antal bolde.');return}
+    w(db.collection('usage').add({date:dt?toIso(dt):new Date().toISOString(),balls,players:pl,price:avgPrice()}));clear('uballs');uSel=new Set();toast('Forbrug gemt.')}
+  else if(a==='buyer'){const n=val('cbuyer');if(n&&await saveCfg({...cfg,buyer:n}))toast('Indkøber gemt.');return}
+  else if(a==='low'){const v=parseFloat(val('lowt').replace(',','.'));if(!(v>=0)){toast('Ugyldigt tal.');return}clear('lowt');if(await saveCfg({...cfg,lowTubes:v}))toast('Grænse gemt.');return}
   else if(a==='addp'){const n=val('pname');if(!n||cfg.players.includes(n))return;clear('pname');setup.present=null;await saveCfg({...cfg,players:[...cfg.players,n]});return}
   else if(a==='delp'){if(!two('p:'+d.i))return;setup.present=null;await saveCfg({...cfg,players:cfg.players.filter((_,i)=>i!==+d.i)});return}
   else if(a==='price'){const p=parseFloat(val('price').replace(',','.'));if(!(p>=0)){toast('Ugyldig pris.');return}clear('price');if(await saveCfg({...cfg,price:p}))toast('Pris gemt.');return}
@@ -319,9 +357,11 @@ async function connect(){
   db=wrap('groups/'+group+'/');
   const err=()=>{$('#status').textContent='Forbindelsen til data blev afbrudt. Genindlæs siden.'};
   const ok=m=>{if(!m.fromCache){loaded=true;clearTimeout(timer)}$('#status').textContent=m.fromCache?'Offline: viser gemte data':'Gruppe: '+group};
-  unsubs.push(db.doc('app/config').onSnapshot(s=>{ok(s.metadata);raw.config=s.exists?s.data():null;if(s.exists){const x=s.data();cfgMissing=false;cfg={players:arr(x.players),price:Number(x.price)||0,seasonStart:String(x.seasonStart||'')}}else if(!s.metadata.fromCache)cfgMissing=true;render()},err));
+  unsubs.push(db.doc('app/config').onSnapshot(s=>{ok(s.metadata);raw.config=s.exists?s.data():null;if(s.exists){const x=s.data();cfgMissing=false;cfg={players:arr(x.players),price:Number(x.price)||0,seasonStart:String(x.seasonStart||''),buyer:String(x.buyer||(arr(x.players).includes('Jan')?'Jan':(arr(x.players)[0]||''))),lowTubes:x.lowTubes==null?6:Number(x.lowTubes)||0}}else if(!s.metadata.fromCache)cfgMissing=true;render()},err));
   unsubs.push(db.doc('app/live').onSnapshot(s=>{const x=s.exists?s.data():null;raw.live=x;live=x&&Array.isArray(x.rounds)?{date:String(x.date||''),members:arr(x.members),guests:arr(x.guests),rounds:x.rounds.map(normRound)}:null;if(!live)openRound=-1;render()},err));
   unsubs.push(db.collection('evenings').orderBy('date','desc').onSnapshot(q=>{raw.evenings=q.docs.map(d=>({id:d.id,...d.data()}));evenings=q.docs.map(d=>normEv({id:d.id,...d.data()}));render()},err));
+  unsubs.push(db.collection('purchases').orderBy('date','desc').onSnapshot(q=>{raw.purchases=q.docs.map(d=>({id:d.id,...d.data()}));purchases=raw.purchases;render()},err));
+  unsubs.push(db.collection('usage').orderBy('date','desc').onSnapshot(q=>{raw.usage=q.docs.map(d=>({id:d.id,...d.data()}));usage=raw.usage;render()},err));
   unsubs.push(db.collection('payments').orderBy('date','desc').onSnapshot(q=>{raw.payments=q.docs.map(d=>({id:d.id,...d.data()}));payments=q.docs.map(d=>({id:d.id,...d.data()}));render()},err));
 }
 connect();
