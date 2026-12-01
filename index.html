@@ -344,7 +344,7 @@ async function act(a,d){
 let F=null,fs=null;
 function wrap(base){
   const D=p=>{const r=F.doc(fs,base+p);return{set:d=>F.setDoc(r,d),update:d=>F.updateDoc(r,d),delete:()=>F.deleteDoc(r),
-    onSnapshot:(n,e)=>F.onSnapshot(r,s=>n({exists:s.exists(),data:()=>s.data(),metadata:s.metadata}),e)}};
+    onSnapshot:(n,e)=>F.onSnapshot(r,{includeMetadataChanges:true},s=>n({exists:s.exists(),data:()=>s.data(),metadata:s.metadata}),e)}};
   const C=p=>{const c=F.collection(fs,base+p);return{add:d=>F.setDoc(F.doc(c),d),
     orderBy:(f,dir)=>({onSnapshot:(n,e)=>F.onSnapshot(F.query(c,F.orderBy(f,dir)),q=>n({docs:q.docs.map(x=>({id:x.id,data:()=>x.data()}))}),e)})}};
   const B=ops=>{const b=F.writeBatch(fs);ops.forEach(([t,p,d])=>{const r=F.doc(fs,base+p);t==='set'?b.set(r,d):b.delete(r)});return b.commit()};
@@ -352,13 +352,13 @@ function wrap(base){
 async function connect(){
   render();if(!group)return;
   loaded=false;$('#status').textContent='Henter gruppens data …';
-  const timer=setTimeout(()=>{if(!loaded)$('#status').textContent='Kan ikke nå gruppens data endnu. Tjek forbindelsen.'},10000);
+  const timer=setTimeout(()=>{if(!loaded)$('#status').textContent='Offline: viser gemte data. Ændringer sendes, når der er net igen.'},10000);
   try{if(!F){const V='10.12.2';const A=await import(`https://www.gstatic.com/firebasejs/${V}/firebase-app.js`);F=await import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`);
     const app=A.initializeApp(FB);try{fs=F.initializeFirestore(app,{localCache:F.persistentLocalCache()})}catch(x){fs=F.getFirestore(app)}}}
   catch(e){clearTimeout(timer);$('#status').textContent='Kunne ikke indlæse appen. Tjek internetforbindelsen.';return}
   db=wrap('groups/'+group+'/');
   const err=()=>{$('#status').textContent='Forbindelsen til data blev afbrudt. Genindlæs siden.'};
-  const ok=m=>{if(!m.fromCache){loaded=true;clearTimeout(timer)}$('#status').textContent=m.fromCache?'Offline: viser gemte data':'Gruppe: '+group};
+  const ok=m=>{if(!m.fromCache){loaded=true;clearTimeout(timer);$('#status').textContent='Gruppe: '+group}};
   unsubs.push(db.doc('app/config').onSnapshot(s=>{ok(s.metadata);raw.config=s.exists?s.data():null;if(s.exists){const x=s.data();cfgMissing=false;cfg={players:arr(x.players),price:Number(x.price)||0,seasonStart:String(x.seasonStart||''),buyer:String(x.buyer||(arr(x.players).includes('Jan')?'Jan':(arr(x.players)[0]||''))),lowTubes:x.lowTubes==null?6:Number(x.lowTubes)||0}}else if(!s.metadata.fromCache)cfgMissing=true;render()},err));
   unsubs.push(db.doc('app/live').onSnapshot(s=>{const x=s.exists?s.data():null;raw.live=x;live=x&&Array.isArray(x.rounds)?{date:String(x.date||''),members:arr(x.members),guests:arr(x.guests),rounds:x.rounds.map(normRound)}:null;if(!live)openRound=-1;render()},err));
   unsubs.push(db.collection('evenings').orderBy('date','desc').onSnapshot(q=>{raw.evenings=q.docs.map(d=>({id:d.id,...d.data()}));evenings=q.docs.map(d=>normEv({id:d.id,...d.data()}));render()},err));
