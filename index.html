@@ -163,13 +163,13 @@ function ballAcc(){const b={};const add=n=>b[n]||(b[n]={used:0,cost:0,paid:0,cre
   for(const n in b)b[n].bal=b[n].cost-b[n].paid-b[n].credit;return b}
 
 function planText(e){let t=`🏸 Badminton ${fmtD(e.date)}\n\n`;
-  for(const r of e.rounds){t+=`Runde ${r.n}${r.out?` (over: ${r.out})`:''}\n${r.t1.join(' & ')} ${r.res?`[${r.res}]`:'vs'} ${r.t2.join(' & ')}\n\n`}
+  for(const r of e.rounds){t+=`Runde ${r.n}${r.out?` (oversidder: ${r.out})`:''}\n${r.t1.join(' & ')} ${r.res?`[${r.res}]`:'vs'} ${r.t2.join(' & ')}\n\n`}
   const s=evScores(e.rounds,e.guests),k=Object.keys(s).sort((a,b)=>s[b]-s[a]);if(k.length)t+='Stilling: '+k.map(n=>`${n} ${s[n]}`).join(', ')+'\n';
   if(e.balls)t+=`Bolde brugt: ${num(e.balls)}\n`;return t}
 
 const team=(t,g)=>t.map(n=>`<div>${esc(n)}${g.includes(n)?' <small>gæst</small>':''}</div>`).join('');
 function roundCard(r,i){const p=PTS[r.res],w=p?(p[0]>p[1]?1:2):0;
-  return `<article class="court ${r.res?'done':''}"><header><b>Runde ${r.n}</b>${r.out?`<span>Over: ${esc(r.out)}</span>`:''}</header>
+  return `<article class="court ${r.res?'done':''}"><header><b>Runde ${r.n}</b>${r.out?`<span>Oversidder: ${esc(r.out)}</span>`:''}</header>
   <div class="halves"><div class="half ${w===1?'win':''}">${team(r.t1,live.guests)}</div><div class="score">${r.res?esc(r.res):'vs'}</div><div class="half ${w===2?'win':''}">${team(r.t2,live.guests)}</div></div>
   ${openRound===i?`<div class="picks">${Object.keys(PTS).map(k=>`<button class="pick ${r.res===k?'on':''}" data-act="res" data-i="${i}" data-k="${k}">${k}</button>`).join('')}<button class="pick clr" data-act="res" data-i="${i}" data-k="">Ryd</button><button class="pick clr" data-act="closer">Luk</button></div>`
   :`<footer><button class="link" data-act="openr" data-i="${i}">${r.res?'Ret resultat':'Indtast sæt'}</button></footer>`}</article>`}
